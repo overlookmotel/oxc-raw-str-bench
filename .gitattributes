@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Store fixture files byte-for-byte. Line ending normalization would corrupt the string positions in them.
+fixtures/** -text

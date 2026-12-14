@@ -255,8 +255,8 @@ THREE.WebGLRenderer: .supportsInstancedArrays() is now .extensions.get( 'ANGLE_i
 			uniform float mipInt;
 			uniform vec3 poleAxis;
 
-			 but it wasn't found. but it wasn't found.\.\[\]\.:\/
-THREE.ObjectLoader: Can't load THREE:ObjectLoader: Can't parse THREE.WebGLRenderer: Can't change size while VR device is presenting.THREE.WebGLTextures.safeSetTextureCube: don't use cube render targets as textures. Use their .texture property instead.THREE.WebGLTextures.safeSetTexture2D: don't use render targets as textures. Use their .texture property instead.'THREE.WebGLRenderer: Attempt to use non-existing WebGL internal format 'void main() {
+			 but it wasn't found. but it wasn't found.\[\]\.:\/
+THREE.ObjectLoader: Can't load THREE:ObjectLoader: Can't parse THREE.WebGLRenderer: Can't change size while VR device is presenting.THREE.WebGLTextures.safeSetTextureCube: don't use cube render targets as textures. Use their .texture property instead.THREE.WebGLTextures.safeSetTexture2D: don't use render targets as textures. Use their .texture property instead.THREE.WebGLRenderer: Attempt to use non-existing WebGL internal format 'void main() {
 	gl_Position = vec4( position, 1.0 );
 }uniform sampler2D shadow_pass;
 uniform vec2 resolution;
@@ -3073,4 +3073,4 @@ vec3 BRDF_Specular_Sheen( const in float roughness, const in vec3 L, const in Ge
 	gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 );
 }void main() {
 	gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-}' is not a property of this material.: '' parameter is undefined.THREE.Material: 'THREE.Object3D.add: object can't be added as a child of itself.
+}: 'THREE.Material: 'THREE.Object3D.add: object can't be added as a child of itself.

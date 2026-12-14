@@ -22,7 +22,7 @@
     A 
     L 
     L 
-    L " is not a valid behavior. Choose from ["" has been deprecated " property of "",
+    L " property of ",
         
       z
       h-
@@ -80,4 +80,4 @@
        
 
 Valid keys: 
-Bad object: \$&\)$^hsla\(\)$^hsl\(\)$^rgba\(\)$^rgba\(\)$^rgb\(\)$^rgb\(\s*([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)%\s*\s*([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s*\s*([+-]?\d+)\s*
+Bad object: ^hsla\(^hsl\(^rgba\(^rgba\(^rgb\(^rgb\(\s*([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)%\s*\s*([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s*\s*([+-]?\d+)\s*
