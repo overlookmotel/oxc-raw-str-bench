@@ -22,7 +22,7 @@ export function deserializeStr(pos) {
   pos = uint32[pos32];
 
   // If source is all ASCII and string is in source region, use `sourceText.substr`
-  if (sourceIsAscii && pos < sourceEndPos) return sourceText.substr(pos, len);
+  if (sourceIsAscii && pos >= sourceStartPos) return sourceText.substr(pos - sourceStartPos, len);
 
   let end = pos + len;
 

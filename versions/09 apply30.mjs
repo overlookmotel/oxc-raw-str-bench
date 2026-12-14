@@ -21,7 +21,7 @@ for (let i = 0; i <= 30; i++) {
 export function setup() {
   // Find first non-ASCII byte in source region
   firstNonAsciiPos = sourceEndPos;
-  for (let i = 0; i < sourceEndPos; i++) {
+  for (let i = sourceStartPos; i < sourceEndPos; i++) {
     if (uint8[i] >= 128) {
       firstNonAsciiPos = i;
       break;
@@ -43,7 +43,9 @@ export function deserializeStr(pos) {
   // 2. String is before first non-ASCII byte in source
   // then use `sourceText.substr`
   let end = pos + len;
-  if (end <= firstNonAsciiPos) return sourceText.substr(pos, len);
+  if (pos >= sourceStartPos && end <= firstNonAsciiPos) {
+    return sourceText.substr(pos - sourceStartPos, len);
+  }
 
   // If longer than 30 bytes, use `TextDecoder`
   if (len > 30) return decodeStr(uint8.subarray(pos, end));

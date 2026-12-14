@@ -76,19 +76,30 @@ async function main(): Promise<void> {
     parseSync(filename, code, { astType: "ts", experimentalRawTransfer: true } as any);
 
     console.log("Constructing fixture data...");
-    const { calls, sourceEndPos } = getInstrData();
+    const { calls, sourceStartPos } = getInstrData();
+    const sourceByteLen = Buffer.byteLength(code);
+    const sourceEndPos = sourceStartPos + sourceByteLen;
 
     // Separate source-region strings from other strings.
+    // In the parser's buffer, source text is at the end, after all other strings.
+    //
+    // Fixture files store string positions relative to a layout of `[source | strData]`
+    // (see `loadFixture` in `common.ts`):
+    // * Source-region strings: Position relative to start of source text.
+    // * Other strings: Packed into `strData`, starting at `sourceByteLen`.
+    //
     // Sort a copy by data position to pack non-source strings in same order
     // they were in the original buffer.
     const callsCloned = calls.slice();
     callsCloned.sort((call1, call2) => call1.pos - call2.pos);
 
     let otherStrings = "",
-      otherStringsPos = sourceEndPos;
+      otherStringsPos = sourceByteLen;
 
     for (const call of callsCloned) {
-      if (call.pos >= sourceEndPos) {
+      if (call.pos >= sourceStartPos && call.pos + call.len <= sourceEndPos) {
+        call.pos -= sourceStartPos;
+      } else {
         call.pos = otherStringsPos;
         otherStringsPos += call.len;
         otherStrings += call.str;
@@ -113,7 +124,7 @@ async function main(): Promise<void> {
 
     console.log(
       `${calls.length} deserializeStr calls, ` +
-        `source ${(sourceEndPos / 1024).toFixed(1)} KB, ` +
+        `source ${(sourceByteLen / 1024).toFixed(1)} KB, ` +
         `strData ${(otherStrings.length / 1024).toFixed(1)} KB\n`,
     );
   }
@@ -139,8 +150,8 @@ function deserializeStr(pos) {
   const str = deserializeStrOriginal(pos);
 
   instrCalls.push({
-    pos: uint32[pos >> 2],
-    len: uint32[(pos >> 2) + 2],
+    pos: int32[pos >> 2],
+    len: int32[(pos >> 2) + 2],
     str
   });
 
@@ -149,18 +160,39 @@ function deserializeStr(pos) {
 
 let instrCalls = [];
 export function getInstrData() {
-  const result = { calls: instrCalls, sourceEndPos };
+  const result = { calls: instrCalls, sourceStartPos };
   instrCalls = [];
   return result;
 }
 
-export function injectState(buffer, sourceTextInput, sourceByteLen) {
+export function injectState(buffer, sourceTextInput, sourceStartPosInput, sourceByteLen) {
   uint8 = buffer;
-  uint32 = new Uint32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 2);
+  int32 = new Int32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 2);
   float64 = new Float64Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 3);
   sourceText = sourceTextInput;
-  sourceIsAscii = sourceText.length === sourceByteLen;
-  sourceEndPos = sourceByteLen;
+  sourceStartPos = sourceStartPosInput;
+
+  // Rust side passes these to JS in real buffer. Calculate them here instead.
+  const sourceEndPos = sourceStartPos + sourceByteLen;
+  firstNonAsciiPos = sourceEndPos;
+  for (let i = sourceStartPos; i < sourceEndPos; i++) {
+    if (uint8[i] >= 128) {
+      firstNonAsciiPos = i;
+      break;
+    }
+  }
+  lastNonAsciiCharEndPos = sourceStartPos;
+  for (let i = sourceEndPos - 1; i >= sourceStartPos; i--) {
+    if (uint8[i] >= 128) {
+      lastNonAsciiCharEndPos = i + 1;
+      break;
+    }
+  }
+
+  sourceTextLatin =
+    sourceText.length === sourceByteLen
+      ? sourceText
+      : latin1Slice.call(uint8, sourceStartPos, sourceEndPos);
 }
 
 export function deserializeStrOriginal(pos) {

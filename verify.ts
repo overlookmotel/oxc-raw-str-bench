@@ -38,14 +38,15 @@ for (const version of versions) {
   console.log(`====================\n${version.name}\n====================`);
 
   for (const fixture of fixtures) {
-    const { name, dirPath, uint8, sourceText, sourceEndPos, strBinOffsets } = fixture;
+    const { name, dirPath, uint8, sourceText, sourceStartPos, sourceByteLen, strBinOffsets } =
+      fixture;
     const strings: string[] = JSON.parse(
       fs.readFileSync(pathJoin(dirPath, "strings.json"), "utf8"),
     );
 
     console.log(`  ${name}`);
 
-    version.injectState(uint8, sourceText, sourceEndPos);
+    version.injectState(uint8, sourceText, sourceStartPos, sourceByteLen);
 
     let failures = 0;
 

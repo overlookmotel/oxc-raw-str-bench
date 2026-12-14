@@ -37,7 +37,7 @@ for (let i = 0; i <= 64; i++) {
 export function setup() {
   // Find first non-ASCII byte in source region
   firstNonAsciiPos = sourceEndPos;
-  for (let i = 0; i < sourceEndPos; i++) {
+  for (let i = sourceStartPos; i < sourceEndPos; i++) {
     if (uint8[i] >= 128) {
       firstNonAsciiPos = i;
       break;
@@ -47,7 +47,7 @@ export function setup() {
   if (sourceIsAscii) {
     sourceTextLatin = sourceText;
   } else {
-    sourceTextLatin = latin1Slice.call(uint8, 0, sourceEndPos);
+    sourceTextLatin = latin1Slice.call(uint8, sourceStartPos, sourceEndPos);
   }
 }
 
@@ -65,20 +65,22 @@ export function deserializeStr(pos) {
   // 2. String is before first non-ASCII byte in source
   // then use `sourceText.substr`
   let end = pos + len;
-  if (end <= firstNonAsciiPos) return sourceText.substr(pos, len);
+  if (pos >= sourceStartPos && end <= firstNonAsciiPos) {
+    return sourceText.substr(pos - sourceStartPos, len);
+  }
 
   // If longer than 64 bytes, use `TextDecoder`
   if (len > 64) return decodeStr(uint8.subarray(pos, end));
 
   // If string is in source region, use slice of `sourceTextLatin`
-  if (pos < sourceEndPos) {
+  if (pos >= sourceStartPos) {
     // Check if all bytes are ASCII, use `TextDecoder` if not
     for (let i = pos; i < end; i++) {
       if (uint8[i] >= 128) return decodeStr(uint8.subarray(pos, end));
     }
 
     // String is all ASCII, so slice from `sourceTextLatin`
-    return sourceTextLatin.substr(pos, len);
+    return sourceTextLatin.substr(pos - sourceStartPos, len);
   }
 
   // String is not in source region - use `fromCharCode.apply` with a temp array.

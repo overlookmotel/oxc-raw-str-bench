@@ -8,10 +8,13 @@ import assert from "node:assert";
 export interface Fixture {
   name: string;
   dirPath: string;
-  // Combined buffer: [sourceBytes | strDataBytes | padding | strBin]
+  // Combined buffer: [strBin | strDataBytes | sourceBytes | padding]
   uint8: Uint8Array;
   sourceText: string;
+  // Start and end of source text region in `uint8`, and length of source text in bytes
+  sourceStartPos: number;
   sourceEndPos: number;
+  sourceByteLen: number;
   // Byte offsets into `uint8` for each string's descriptor (pos, 0, len, 0)
   strBinOffsets: number[];
 }
@@ -19,16 +22,27 @@ export interface Fixture {
 export interface Version {
   name: string;
   id: number;
-  injectState(buffer: Uint8Array, sourceText: string, sourceByteLen: number): void;
+  injectState(
+    buffer: Uint8Array,
+    sourceText: string,
+    sourceStartPos: number,
+    sourceByteLen: number,
+  ): void;
   deserializeStr(this: void, pos: number): string;
 }
 
 interface DeserializerModule {
   deserializeStrOriginal(this: void, pos: number): string;
-  injectState(this: void, buffer: Uint8Array, sourceText: string, sourceByteLen: number): void;
+  injectState(
+    this: void,
+    buffer: Uint8Array,
+    sourceText: string,
+    sourceStartPos: number,
+    sourceByteLen: number,
+  ): void;
   getInstrData(this: void): {
     calls: { pos: number; len: number; str: string }[];
-    sourceEndPos: number;
+    sourceStartPos: number;
   };
 }
 
@@ -37,8 +51,9 @@ const USE_LOCAL_OXC_PARSER = true;
 // Relative path to local copy of `oxc-parser`
 const LOCAL_OXC_PARSER_PATH = "../../crates/oxc/napi/parser";
 
-// Number of bytes of zero padding after strings data in buffer
-const PADDING_AFTER_STRINGS = 64;
+// Number of bytes of zero padding after source text in buffer.
+// Same as `SOURCE_PADDING` in Oxc.
+const SOURCE_PADDING = 64;
 
 export const ROOT_DIR_PATH = import.meta.dirname;
 export const FIXTURES_DIR_PATH = pathJoin(ROOT_DIR_PATH, "fixtures");
@@ -93,11 +108,16 @@ export function loadAllFixtures(): Fixture[] {
 /**
  * Load a single fixture by name.
  *
- * Builds a combined buffer:
- *   [source bytes] [strData bytes] [padding to 8-byte boundary] [strBin entries]
+ * Builds a combined buffer, with source text at the end, followed by zero padding
+ * (same as Oxc, where source text is at end of the buffer, after all other strings):
+ *   [strBin entries] [strData bytes] [source bytes] [`SOURCE_PADDING` zero bytes]
  *
  * Each strBin entry is 4 x uint32: [pos, 0, len, 0]
  * which matches the layout `deserializeStr` reads from the real buffer.
+ *
+ * In fixture files, string positions in `strBin.bin` are relative to a layout of `[source | strData]`
+ * (source strings at `0..sourceLen`, non-source strings at `sourceLen..sourceLen + strDataLen`).
+ * They're remapped here to their positions in the combined buffer.
  */
 function loadFixture(name: string): Fixture {
   const dirPath = pathJoin(FIXTURES_DIR_PATH, name);
@@ -105,26 +125,36 @@ function loadFixture(name: string): Fixture {
   const sourceBytes = fs.readFileSync(pathJoin(dirPath, "source.txt"));
   const strDataBytes = fs.readFileSync(pathJoin(dirPath, "strData.txt"));
   const strBinBytes = fs.readFileSync(pathJoin(dirPath, "strBin.bin"));
-  const stringDataLen = sourceBytes.length + strDataBytes.length;
-  // Add padding bytes after string data.
-  // Align `strBin` start to 8-byte boundary (these are pointer-aligned on Rust side).
-  const strBinStart = (stringDataLen + PADDING_AFTER_STRINGS + 7) & ~7;
-  const totalLen = strBinStart + strBinBytes.length;
 
+  // `strBin` at start of buffer (8-byte aligned - these are pointer-aligned on Rust side).
+  // Then `strData`, directly followed by source text, then zero padding.
+  // Round up total length to multiple of 8, so `Uint32Array` and `Float64Array` views cover whole buffer.
+  const strDataStartPos = strBinBytes.length;
+  const sourceStartPos = strDataStartPos + strDataBytes.length;
+  const sourceEndPos = sourceStartPos + sourceBytes.length;
+  const totalLen = (sourceEndPos + SOURCE_PADDING + 7) & ~7;
+
+  // `Uint8Array` is zeroed on creation, so padding after source is already zeros
   const uint8 = new Uint8Array(totalLen);
-  uint8.set(sourceBytes, 0);
-  uint8.set(strDataBytes, sourceBytes.length);
-  uint8.fill(0, stringDataLen, stringDataLen + PADDING_AFTER_STRINGS);
-  uint8.set(strBinBytes, strBinStart);
+  uint8.set(strBinBytes, 0);
+  uint8.set(strDataBytes, strDataStartPos);
+  uint8.set(sourceBytes, sourceStartPos);
 
-  const sourceEndPos = sourceBytes.length;
   const sourceText = decodeStr(sourceBytes);
 
-  // Each strBin entry is 16 bytes (4 x uint32)
+  // Remap string positions from fixture file layout to layout of combined buffer.
+  // Each strBin entry is 16 bytes (4 x uint32): [pos, 0, len, 0].
+  const sourceLen = sourceBytes.length;
+  const uint32 = new Uint32Array(uint8.buffer, 0, strBinBytes.length >> 2);
   const numStrings = strBinBytes.length / 16;
   const strBinOffsets: number[] = [];
   for (let i = 0; i < numStrings; i++) {
-    strBinOffsets.push(strBinStart + i * 16);
+    const offset = i * 16;
+    strBinOffsets.push(offset);
+
+    const pos32 = offset >> 2;
+    const pos = uint32[pos32];
+    uint32[pos32] = pos < sourceLen ? sourceStartPos + pos : strDataStartPos + (pos - sourceLen);
   }
 
   return {
@@ -132,7 +162,9 @@ function loadFixture(name: string): Fixture {
     dirPath,
     uint8,
     sourceText,
+    sourceStartPos,
     sourceEndPos,
+    sourceByteLen: sourceLen,
     strBinOffsets,
   };
 }
@@ -140,16 +172,18 @@ function loadFixture(name: string): Fixture {
 const BOILERPLATE_HEAD = `
 // oxlint-disable
 
-let uint8, uint32, float64, sourceText, sourceIsAscii, sourceEndPos;
+let uint8, uint32, int32, float64, sourceText, sourceIsAscii, sourceStartPos, sourceEndPos;
 
-export function injectState(buffer, sourceTextInput, sourceByteLen) {
+export function injectState(buffer, sourceTextInput, sourceStartPosInput, sourceByteLen) {
   uint8 = buffer;
   uint32 = new Uint32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 2);
+  int32 = new Int32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 2);
   float64 = new Float64Array(buffer.buffer, buffer.byteOffset, buffer.byteLength >> 3);
 
   sourceText = sourceTextInput;
   sourceIsAscii = sourceText.length === sourceByteLen;
-  sourceEndPos = sourceByteLen;
+  sourceStartPos = sourceStartPosInput;
+  sourceEndPos = sourceStartPos + sourceByteLen;
 
   setup();
 }
